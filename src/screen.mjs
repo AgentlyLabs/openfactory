@@ -6,7 +6,7 @@ import { canAllow, canChat } from './chats.mjs';
 import { finder } from './find.mjs';
 import { begin, faults, isOpen, linesOf, through } from './lines.mjs';
 import { DAYS, table, trendLine, typical, verdict } from './pace.mjs';
-import { asksFirst, brandOf, picker, wantsOf, called, field, heat, mark, named, percent, talk } from './talk.mjs';
+import { asksFirst, brandOf, item, picker, wantsOf, called, field, heat, mark, named, percent, talk } from './talk.mjs';
 import { taskLine, took } from './tasks.mjs';
 import { many, sumOf } from './usage.mjs';
 import { withUnit } from './watch.mjs';
@@ -68,7 +68,7 @@ const held = (s) => `${s.rows.filter((r) => !isOpen(r)).length} of ${s.rows.leng
 const found = (s, r, width) => faults(s, r).flatMap(({ message, files }) => [...wrap(message, width - 4).map((l) => dim(`    ${l}`)), ...(files.length ? [`    ${ink(cut(`${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ''}`, width - 4), 'pink')}`] : [])]);
 
 // The six building blocks with what is in them here, and the team that works with them.
-function made(s, width) {
+function made(s, width, sel) {
   const t = s.setup?.team;
   if (!t) return [];
   const one = (title, holds, ...lines) => ({ title, tone: holds ? 'good' : 'dim', lines: (w) => lines.flatMap((l) => wrap(l, w, 3)) });
@@ -79,7 +79,7 @@ function made(s, width) {
   const names = Math.max(...t.roles.map((r) => size(r.name)));
   const does = (r) => `${r.edits ? 'does the work' : r.reviews ? 'reviews it, and changes nothing' : 'leads, and changes nothing'}${r.hands.length ? `, hands to ${r.hands.map((h) => t.roles.find((x) => x.id === h)?.name ?? h).join(' and ')}` : ''}`;
   return [...(width < 84 ? grid(all, width) : [...beside(width, ...all.slice(0, 3)), ...beside(width, ...all.slice(3))]),
-    ...beside(width, { title: 'The team', lines: (w) => t.roles.map((r) => `${ink('■', r.reviews ? 'good' : r.edits ? 'pink' : 'warn')} ${bold(pad(r.name, Math.min(names, 20)))}  ${dim(cut(does(r), w - Math.min(names, 20) - 4))}`) })];
+    ...beside(width, { title: 'The team', lines: (w) => t.roles.map((r) => { const who = !r.edits && !r.reviews ? '' : s.ai?.[r.id] ? ink(cut(s.ai[r.id], 20), 'pink') : dim('no fixed AI'); return pick(sel === r, ends(`${ink('■', r.reviews ? 'good' : r.edits ? 'pink' : 'warn')} ${bold(pad(r.name, Math.min(names, 20)))}  ${dim(does(r))}`, who, w)); }) })];
 }
 const PAGES = {
   Overview(s, { width, now, tick, grow, sel }) {
@@ -117,7 +117,7 @@ const PAGES = {
     const places = [...new Set(s.rows.map((r) => r.station))];
     const holds = places.map((p) => [p, s.rows.filter((r) => r.station === p && !isOpen(r)), s.rows.filter((r) => r.station === p)]).filter(([, a]) => a.length);
     const first = begin(s)[0];
-    return [...(first ? beside(width, { title: 'Start here', tone: 'pink', lines: (w) => [pick(sel === 'setup', bold(cut(first.title, w))), dim(cut(s.built ? 'Enter shows them, and hands them to your agent' : 'A team, its workflows, its checks and its limits, as files in your project', w))] }) : []), ...made(s, width), ...beside(width, { title: 'Setup', lines: (w) => [...(s.rows.length ? [blocks([...s.rows.filter((r) => !isOpen(r)).map(() => 'good'), ...open.map(() => 'bad')], w)] : []), held(s)] }),
+    return [...(first ? beside(width, { title: 'Start here', tone: 'pink', lines: (w) => [pick(sel === 'setup', bold(cut(first.title, w))), dim(cut(s.built ? 'Enter shows them, and hands them to your agent' : 'A team, its workflows, its checks and its limits, as files in your project', w))] }) : []), ...made(s, width, sel), ...beside(width, { title: 'Setup', lines: (w) => [...(s.rows.length ? [blocks([...s.rows.filter((r) => !isOpen(r)).map(() => 'good'), ...open.map(() => 'bad')], w)] : []), held(s)] }),
       ...(s.departments?.length ? grid(s.departments.map((d) => ({ title: d.title, tone: d.meets ? 'good' : 'warn', lines: (w) => [blocks(Array.from({ length: d.of }, (_, i) => (i < d.met ? 'good' : 'bad')), w), `${d.met} of ${d.of} rows`] })), width) : []),
       ...(open.length ? beside(width, { title: `Still open, ${open.length}`, tone: 'bad', lines: (w) => open.flatMap((r) => [pick(sel === r, `${ink('✗', 'bad')} ${bold(cut(r.title, w - 2))}`), ...found(s, r, w)]) }) : []),
       ...grid(holds.map(([p, good, all]) => ({ title: `${p ? p[0].toUpperCase() + p.slice(1) : 'Holds'}, ${good.length} of ${all.length}`, tone: good.length === all.length ? 'good' : 'dim', lines: (w) => good.flatMap((r) => wrap(r.title, w - 2).map((l, i) => pick(!i && sel === r, `${i ? ' ' : ink('✓', 'good')} ${l}`))) })), width)];
@@ -221,8 +221,9 @@ function way(x, w, now, tick) {
     const mark = s.running ? ink(spinner(tick), 'pink') : s.role === 'person' ? ink('›', 'pink') : !s.ok ? ink('✗', 'bad') : ink('✓', 'good');
     const time = s.running ? took((now - Date.parse(s.began)) / 1000) : s.role === 'person' || s.seconds === null ? '' : took(s.seconds);
     const who = s.role === 'person' ? 'you' : `${s.role}, ${s.worker}`;
+    const asked = s.asked ? whole(s.asked.join(' '), w - 4).map((l) => `${ink('▎', 'pink')} ${l}`) : [];
     const words = i === last ? s.said.flatMap((l) => whole(l, w - 4)) : wrap(s.said[0] ?? '', w - 4, 2).filter(Boolean);
-    return [ends(`${mark} ${bold(cut(s.title, 30))}  ${dim(cut(who, Math.max(4, w - 48)))}`, dim(time), w), ...(s.why ? [`    ${ink(cut(s.why, w - 4), 'bad')}`] : []), ...words.map((l) => `    ${i === last ? l : dim(l)}`), ...(s.ask ? whole(`Asked: ${s.ask}`, w - 4).map((l) => `    ${ink(l, 'warn')}`) : []),
+    return [...asked, ends(`${mark} ${bold(cut(s.title, 30))}  ${dim(cut(who, Math.max(4, w - 48)))}`, dim(time), w), ...(s.why ? [`    ${ink(cut(s.why, w - 4), 'bad')}`] : []), ...words.map((l) => `    ${i === last ? l : dim(l)}`), ...(s.ask ? whole(`Asked: ${s.ask}`, w - 4).map((l) => `    ${ink(l, 'warn')}`) : []),
       ...(s.next ? [`    ${s.back ? ink(cut(`↩ sent back to ${s.next}`, w - 4), 'warn') : dim(cut(`→ ${s.next}`, w - 4))}`] : [])];
   }), ...x.ahead.map((s) => dim(cut(`· ${s.title}  ${s.by}`, w)))];
 }
@@ -234,19 +235,55 @@ function arrived(b, w, tick) {
   const col = Math.min(34, Math.floor(w * 0.45));
   return [blocks(Array.from({ length: b.rows.of }, (_, i) => (i < holds ? 'good' : 'line')), w), `${bold(String(holds))} of ${b.rows.of} rows hold ${dim(`, ${b.rows.before} before`)}`, '', ...files.map((f) => `${ink('+', 'good')} ${pad(cut(f.file, col), col)}  ${dim(cut(f.why, Math.max(4, w - col - 4)))}`), ...(b.refused.length ? [ink(cut(`Refused: ${b.refused.map((f) => f.file).join(', ')}`, w), 'warn')] : [])];
 }
+const LIVE = 14; // rows of what an agent does right now
+const rightNow = (x, live, width, tick) => (x.now !== 'running' ? [] : beside(width, { title: `Right now: ${cut(x.steps.at(-1).title, 30)}`, tone: 'pink', lines: (w) => (live?.items.length ? live.items.flatMap((i) => item(i, w, tick)).filter((l, i, all) => l || (i && all[i - 1])).slice(-LIVE)
+  : [dim(live ? `${spinner(tick)} It has just begun` : 'This agent says what it did only when it is done')]) }));
+const signOf = (s) => (s.running ? '…' : s.role === 'person' ? ink('›', 'pink') : s.back ? ink('↺', 'warn') : s.ok ? ink('✓', 'good') : ink('✗', 'bad'));
+const whoOf = (s, w) => (s.role === 'person' ? dim('you') : s.agent ? cutNamed({ agent: s.agent, name: s.worker }, w) : dim(cut(s.worker, w)));
+/** The way in one row: each step, its sign, and who did it. The last one is the person's. */
+function trail(x, w) {
+  const all = [...x.steps.filter((s) => !s.only), { title: x.at, you: true }];
+  const shown = all.slice(-Math.max(2, Math.floor(w / 13)));
+  const each = Math.min(26, Math.floor(w / shown.length));
+  const row = (f) => shown.map((s, i) => pad(f(s, i === shown.length - 1), each)).join('');
+  return [row((s, end) => `${s.you ? ink('!', 'warn') : signOf(s)}${end ? '' : ` ${dim('─'.repeat(Math.max(0, each - 3)))}`}`), row((s) => bold(cut(s.title, each - 2))), row((s) => (s.you ? dim(cut(`for ${x.by}`, each - 2)) : whoOf(s, each - 2)))];
+}
+/** What a person reads before work goes on past them: the way, what happened, what changed and what the review said. Nothing here is a result of ours. */
+function approval(x, { width, changed, helpers }) {
+  const steps = x.steps.filter((s) => !s.only);
+  const read = steps.findLastIndex((s) => s.role !== 'person' && s.reads && s.ok);
+  const later = steps.slice(read + 1).some((s) => s.role !== 'person' && s.changed);
+  const keys = [['Enter', x.own ? 'Say yes, and the work goes on' : helpers.length ? `Have ${helpers[0].name} do it. It asks you where your workflow says so` : 'Read the words for your agent, at the end of this page'], ...x.acts.map((a) => [a.key, a.say]), ...(x.own ? [] : helpers.slice(1).map((h, i) => [String(i + 2), `Have ${h.name} do it`]))];
+  const happened = beside(width, { title: 'What happened', lines: (w) => steps.map((s) => {
+    const [begins, end] = [`${signOf(s)} ${bold(cut(s.title, 24))}  `, s.seconds === null || s.role === 'person' ? '' : took(s.seconds)];
+    const failed = !s.ok && s.role !== 'person';
+    const words = cut(failed ? s.why : `${s.asked ? `you: ${s.asked[0]}  ` : ''}${s.said[0] ?? ''}`, Math.max(4, w - size(begins) - size(end) - 1));
+    return ends(`${begins}${failed ? ink(words, 'bad') : words}`, dim(end), w);
+  }) });
+  // In a small window what waits for the person stands first.
+  const small = width < 84;
+  return [...(small ? [] : happened), ...beside(width, { title: `Ready for "${cut(x.at, width - 20)}"`, tone: 'warn', lines: (w) => [
+      ...(!changed ? [dim('Reading what changed …')] : !changed.files.length ? [dim('No file changed')] : [ends(bold(`${changed.files.length} ${changed.files.length === 1 ? 'file' : 'files'}`), `${ink(`+${changed.plus}`, 'good')} ${ink(`-${changed.minus}`, 'bad')}`, w), ...changed.files.slice(0, 4).map((c) => ends(dim(cut(c.file, w - 16)), c.plus === null ? ink('new', 'good') : `${ink(`+${c.plus}`, 'good')} ${ink(`-${c.minus}`, 'bad')}`, w)), ...(changed.files.length > 4 ? [dim(`${changed.files.length - 4} more`)] : [])]), '',
+      ...(read < 0 ? [`${ink('!', 'warn')} Nobody has reviewed this`] : [bold(`The review by ${steps[read].worker} said`), ...((l) => [...l.slice(0, 6), ...(l.length > 6 ? [dim(`${l.length - 6} more lines, under "The way so far"`)] : [])])(steps[read].said.flatMap((l) => whole(l, w))), ...(later ? [`${ink('!', 'warn')} Files changed after this review`] : [])]), '',
+      ...keys.map(([k, say]) => `${pill(k, k === 'Enter' ? 'warn' : 'dim')}  ${k === 'Enter' ? bold(cut(say, w - 10)) : cut(say, w - 10)}`), '', ...whole('OpenFactory itself never merges, and ran no check of its own. What was run stands in the words of the agents.', w).map(dim)] }), ...(small ? happened : [])];
+}
+const DIFF = { '+': 'good', '-': 'bad', '@': 'pink' };
+const theChange = (diff, width) => (diff ? beside(width, { title: 'The change, d closes it', lines: (w) => [...diff.lines.map((l) => (/^diff --git/.test(l) ? bold(cut(l.replace(/^diff --git a\/(.*) b\/.*$/, '$1'), w)) : /^(\+\+\+|---|index|new file|similarity)/.test(l) ? null : DIFF[l[0]] ? ink(cut(l, w), DIFF[l[0]]) : dim(cut(l, w)))).filter((l) => l !== null), ...(diff.more ? [dim(`${diff.more} more lines. In your editor: ${diff.work}`)] : [])] }) : []);
 const noted = (note, width) => (note ? beside(width, { title: 'It did not work', tone: 'warn', lines: (w) => whole(note, w) }) : []);
 const own = (x, w) => (x.acts ?? []).map((a) => `${pill(a.key, 'pink')}  ${bold(cut(a.say, w - 6))}`);
 /** One line, opened: all of it, why it matters, and what a person can do. `helpers` are the agents here that can take it on. */
-function opened(x, { width, now, tick, helpers = [], note, sure, sent, changed }) {
+function opened(x, { width, now, tick, helpers = [], note, sure, sent, changed, live, diff }) {
   const title = { title: '', lines: (w) => [...whole(x.title, w).map((l) => bold(l)), ...(x.since ? [dim(`${since(x.since, now)} ago`)] : []),
     ...x.parts.flatMap(([head, lines]) => ['', bold(ink(head, 'dim')), ...lines.flatMap((l) => whole(l, w))])] };
   const start = x.task ? helpers.map((h, i) => `${pill(String(i + 1), 'pink')}  ${bold(x.verb)} with ${h.name}`) : [];
   const told = x.task ? beside(width, { title: 'What your agent is told', lines: (w) => whole(x.task, w) }) : [];
   const opens = 'It opens right here with those words, and works by your usual rules. When you leave it, you are back on this page.';
+  if (x.approve && !(sent && sent.id === x.id)) return [...noted(note, width), ...theChange(diff, width), ...beside(width, { title: '', lines: (w) => { const [first, ...rest] = whole(x.title, w - 16); return [ends(bold(first), pill('! Your call', 'warn'), w), ...rest.map(bold), '', ...trail(x, w)]; } }), ...approval(x, { width, changed, helpers }),
+    ...beside(width, { title: 'The way so far', lines: (w) => way(x, w, now, tick) }), ...told];
   if (x.steps || x.built || (x.acts && !x.task)) {
     const waits = sent && sent.id === x.id;
-    const can = (w) => (waits ? [`${ink(spinner(tick), 'pink')} ${sent.says}`] : [...(x.acts ?? []).map((a) => `${pill(a.key, 'pink')}  ${bold(cut((a.stop || a.twice) && sure ? a.again ?? 'Press it again to stop it' : a.say, w - 6))}`), ...start, ...(start.length ? ['', ...whole(`The words for your agent are at the end of this page. ${opens}`, w).map(dim)] : [])]);
-    return [...noted(note, width), ...beside(width, title), ...(can(60).length ? beside(width, { title: 'What you can do', tone: 'pink', lines: can }) : []),
+    const can = (w) => (waits ? [`${ink(spinner(tick), 'pink')} ${sent.says}`] : [...(x.acts ?? []).map((a) => `${pill(a.key, 'pink')}  ${bold(cut((a.stop || a.twice) && sure ? a.again ?? 'Press it again to stop it' : a.say, w - 6))}`), ...(live && x.now === 'running' ? whole('Your words can\'t reach it while it works. Once it has ended, or you stopped it, t talks to it.', w).map(dim) : []), ...start, ...(start.length ? ['', ...whole(`The words for your agent are at the end of this page. ${opens}`, w).map(dim)] : [])]);
+    return [...noted(note, width), ...theChange(diff, width), ...beside(width, title), ...rightNow(x, live, width, tick), ...(can(60).length ? beside(width, { title: 'What you can do', tone: 'pink', lines: can }) : []),
       ...(x.built ? beside(width, { title: 'New files', lines: (w) => arrived(x.built, w, tick) }) : []), ...(changed?.files.length ? beside(width, { title: `What changed, ${changed.files.length} ${changed.files.length === 1 ? 'file' : 'files'}`, lines: (w) => [ends(`${ink(`+${changed.plus}`, 'good')} ${ink(`-${changed.minus}`, 'bad')}`, dim('against where it began'), w), ...changed.files.slice(0, 8).map((c) => ends(cut(c.file, w - 16), c.plus === null ? ink('new', 'good') : `${ink(`+${c.plus}`, 'good')} ${ink(`-${c.minus}`, 'bad')}`, w)), ...(changed.files.length > 8 ? [dim(`${changed.files.length - 8} more`)] : [])] }) : []), ...(x.steps ? beside(width, { title: 'The way so far', lines: (w) => way(x, w, now, tick) }) : []), ...(waits ? [] : told)];
   }
   if (x.to) return [...beside(width, title), ...beside(width, { title: 'What you can do', tone: 'pink', lines: () => [`${pill('Enter', 'pink')}  see it on ${bold(x.to.tab)}`] })];
@@ -257,7 +294,7 @@ function opened(x, { width, now, tick, helpers = [], note, sure, sent, changed }
 }
 /** A form: its fields, one of them in use, and the button at the end. */
 function asked(f, width) {
-  return [...(f.kind === 'chat' ? [] : beside(width, { title: { new: 'New', account: 'Accounts', factory: 'Factories' }[f.kind] ?? 'Your word', tone: 'pink', lines: (w) => whole(f.title, w).map((l) => bold(l)) })), ...f.fields.flatMap((x, i) => {
+  return [...(f.kind === 'chat' ? [] : beside(width, { title: { new: 'New', account: 'Accounts', factory: 'Factories', role: 'Setup' }[f.kind] ?? 'Your word', tone: 'pink', lines: (w) => whole(f.title, w).map((l) => bold(l)) })), ...f.fields.flatMap((x, i) => {
     const here = i === f.on;
     const of = x.type === 'pick' ? x.options[x.at] : null;
     return beside(width, { title: x.label, tone: f.missing === x.id ? 'warn' : here ? 'pink' : 'dim', lines: (w) => (of || x.type === 'pick'
@@ -280,7 +317,7 @@ export function readToEnd(state, all, dims) {
 }
 
 /** The lines of a page, before any are scrolled away. */
-export function page({ find, changed, factories, at, tab = 0, status, now, tick = 0, turned, line = 0, open = null, helpers, note, sure, sent, form, canAdd, view, chat, chats = [], accounts, work, home }, width, height = 50) {
+export function page({ find, changed, live, diff, factories, at, tab = 0, status, now, tick = 0, turned, line = 0, open = null, helpers, note, sure, sent, form, canAdd, view, chat, chats = [], accounts, work, home }, width, height = 50) {
   const grow = turned === undefined ? 1 : 1 - (1 - Math.min(1, (tick - turned + 1) / 7)) ** 3; // what is measured rises when a page opens
   const room = roomOf(width);
   const f = view ? undefined : factories[at - 1];
@@ -292,7 +329,7 @@ export function page({ find, changed, factories, at, tab = 0, status, now, tick 
   if (view) return open ? opened(open, { width: room, now, tick, note, sent, sure }) : [...noted(note, room), ...accountsPage({ accounts, work, now, tick, grow, line }, room)];
   const shown = (s) => {
     const here = choices({ factories, at, tab, status })[line];
-    return open ? opened(open, { width: room, now, tick, helpers, note, sure, sent, changed: changed?.id === open.id ? changed : null }) : [...noted(note, room), ...unread(s, TABS[tab], room), ...PAGES[TABS[tab]](s, { width: room, now, tick, low: height < 34, grow, sel: here?.of })];
+    return open ? opened(open, { width: room, now, tick, helpers, note, sure, sent, ...Object.fromEntries(Object.entries({ changed, live, diff }).map(([k, v]) => [k, v?.id === open.id ? v : null])) }) : [...noted(note, room), ...unread(s, TABS[tab], room), ...PAGES[TABS[tab]](s, { width: room, now, tick, low: height < 34, grow, sel: here?.of })];
   };
   if (f) {
     const s = status[f.folder];
@@ -412,12 +449,13 @@ export function frame(state, { width, height }) {
   const some = f || state.view ? choices(state) : factories;
   const here = f || state.view ? open : null;
   const more = all.length > high ? [['space', side ? `more, ${top + 1}-${Math.min(all.length, top + high)} of ${all.length}` : 'more']] : [];
-  const acts = here && !(state.sent && state.sent.id === here.id) ? (here.acts ?? []).map((a) => [a.key, a.stop ? 'stop it' : a.form?.kind === 'answer' ? 'answer' : a.setup ? 'set it up' : a.signIn ? 'sign in' : a.takeOff ? 'remove' : a.form?.kind === 'chat' ? 'chat' : 'go on']) : [];
+  const acts = here && !(state.sent && state.sent.id === here.id) ? (here.acts ?? []).map((a) => [a.key, a.stop ? 'stop it' : a.form?.kind === 'answer' ? 'answer' : a.setup ? 'set it up' : a.signIn ? 'sign in' : a.takeOff ? 'remove' : a.form?.kind === 'chat' ? 'chat' : a.diff ? 'the change' : a.form?.kind === 'talk' ? 'talk to it' : a.form?.back ? 'send back' : a.form?.kind === 'role' ? 'choose' : 'go on']) : [];
   const inChat = state.view === 'chat' && !state.side;
   const keys = (state.find ? [['↑↓', 'choose'], ['enter', 'go there'], ['esc', 'back']] : !here && state.sure ? [[inChat ? 'ctrl d' : 'x', state.view === 'chat' || state.view === 'chats' ? 'again deletes this chat for good' : 'again takes this factory off the screen. The project stays'], ['esc', 'keep it']] : state.form?.kind === 'chat' ? [['enter', 'start'], ['↑↓', 'account'], ...(state.form.fields.length > 2 ? [['tab', 'model, folder']] : []), ...(['model'].includes(state.form.fields[state.form.on]?.id) ? [['←→', 'choose']] : []), ['esc', 'back']] : state.form ? [['↑↓', 'field'], ['←→', 'choose'], ['enter', state.form.on < state.form.fields.length ? 'next' : state.form.send.toLowerCase()], ['esc', 'leave it']]
     : state.side ? [['↑↓', 'choose'], ['→', 'go in'], ...(state.view === 'chat' ? [['x', 'delete']] : f ? [['x', 'remove']] : []), ['t', 'new chat'], ['q', 'quit']]
     : state.view === 'chat' && state.models ? [['↑↓', 'choose'], ['enter', 'use it'], ['esc', 'back']]
     : state.view === 'chat' ? [['enter', 'send'], ['ctrl o', 'model'], ['ctrl s', 'account'], ...(talkingTo(state).canAlone ? [['ctrl b', talkingTo(state).alone ? 'ask first' : 'by itself']] : []), ...(talkingTo(state).running ? [['ctrl x', 'stop it']] : [['ctrl d', 'delete']]), ...(all.length > high ? [['↑↓', 'scroll']] : []), ...(state.draft || !side ? [] : [['←', 'menu']]), ['esc', 'back']]
+    : here?.approve && !(state.sent?.id === here.id) ? [['esc', 'back'], ...(here.own ? [['enter', 'say yes']] : state.helpers?.length ? [['enter', ready ? 'have it done' : 'read on, then again']] : []), ...acts.filter(([k]) => ['b', 't', 'd'].includes(k)), ...more]
     : here ? [['esc', 'back'], ...acts, ...(here.to ? [['enter', 'go there']] : here.task && state.helpers?.length ? [ready ? ['1', here.verb.toLowerCase()] : ['space', 'read on, then 1 starts it']] : []), ...(here.task && !ready && state.helpers?.length ? [] : more), ['q', 'quit']]
     : [...(some.length ? [['↑↓', 'choose'], ['enter', 'open']] : []), ...(side ? [['←', tab && f ? 'page' : 'menu']] : []), ...(f ? [['n', 'give work'], [side ? '→' : '←→', 'page'], ['esc', 'back']] : state.view === 'chats' ? [['t', 'new chat'], ...(some.length ? [['x', 'delete']] : []), ['esc', 'back']] : state.view ? [...(state.view === 'accounts' && state.accounts?.some((a) => a.used) ? [['s', 'statistics']] : []), ['t', 'new chat'], ['esc', 'back']] : canAdd(state) ? [['p', 'add this project']] : [['n', 'new factory']]), ['ctrl k', 'find'], ...(state.view || (f && width < 150) ? [] : side ? [['t', 'new chat']] : [['t', 'new chat'], ['c', 'chats'], ['a', 'accounts']]), ...more, ...(width >= 132 && !f ? [['r', 'refresh'], ...(!state.view && factories.length ? [['x', 'remove']] : [])] : []), ['q', 'quit']]).map(([k, w]) => `${ink(k, 'text')} ${dim(w)}`).join('   ');
   return [

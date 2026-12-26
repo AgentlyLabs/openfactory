@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.0
+
+- **New: watch an agent work.** An open task shows what Claude Code or Codex reads, runs and changes, while it does it.
+- **New: talk to the agent of a task** (`t`, or `run --on <id> --say "..."`), once it has stopped. It goes on in its own session. A question gets an answer and
+  moves nothing. A change goes on along the workflow, so it is reviewed again. Nothing can reach an agent while it works, and the screen says so.
+- **New: one page for your decision.** The way so far with who did each step, what happened, the files, and what the review said is open. `Enter` has your own agent
+  do the step, `b` sends the work back, `d` shows the change line by line. OpenFactory still never merges.
+- **New: choose which AI works for each role,** on the Setup page. It is suggested when you give work, and `run` uses it. `--with` and `--review-with` still win.
+- When an agent stops because of its plan or an error, the task says the reason it gave.
+
 ## 1.15.0
 
 - **New: the screen says when a newer version is out.** `u` installs it and opens the new one in its place. `openfactory update` does the same from the terminal.

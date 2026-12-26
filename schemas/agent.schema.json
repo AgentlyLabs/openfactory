@@ -36,7 +36,9 @@
       "additionalProperties": false,
       "properties": {
         "builder": { "type": "array", "items": { "type": "string" } },
-        "reviewer": { "type": "array", "items": { "type": "string" } }
+        "reviewer": { "type": "array", "items": { "type": "string" } },
+        "events": { "type": "array", "items": { "type": "string" }, "description": "Added so that it reports each thing it does as one line of JSON. Only for an agent whose reports src/events.mjs reads" },
+        "resume": { "type": "object", "description": "How it goes on in a session it had, to answer a person. {session} is that session", "required": ["builder", "reviewer"], "additionalProperties": false, "properties": { "builder": { "type": "array", "items": { "type": "string" } }, "reviewer": { "type": "array", "items": { "type": "string" } } } }
       },
       "description": "How it runs one task without a person, for each role. {task} is where the words go, and the last message goes to stdout."
     },

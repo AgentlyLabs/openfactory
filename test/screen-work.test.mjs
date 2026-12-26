@@ -36,7 +36,7 @@ test('a task says where it stands, every step so far, and what is ahead', () => 
 test('the step of the lead goes to an agent of the person, with the words that say it is not merged', () => {
   const line = taskLine(taskOf(run(built, did(2, 'review', 'reviewer', 'codex', { next: 'merge', handover: 'No findings.\nNext: merge' }))));
   assert.match(line.task, /You are the lead[^]*Do only the step "3\. Merge"[^]*openfactory-t1[^]*not merged[^]*when it costs money[^]*ask me before you act[^]*No findings\./);
-  assert.deepEqual(line.acts.map((a) => [a.key, a.form.first]), [['g', 'end']]);
+  assert.deepEqual(line.acts.map((a) => [a.key, a.form?.first]), [['g', 'end'], ['b', 'build'], ['d', undefined]]); // on, back, and a look at the change
   // Whatever the task holds, the last word is ours.
   assert.match(taskLine(taskOf({ ...run(built, did(2, 'review', 'reviewer', 'c', { next: 'merge' })), task: 'x'.repeat(9000) })).task, /tell me in a few lines what you did\.$/);
 });

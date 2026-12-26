@@ -110,13 +110,16 @@ Type `openfactory`, and these keys do the rest:
 | `x` twice | **Take away.** Deletes the chosen chat for good (`ctrl d` twice inside one), or takes the chosen factory off the screen. The project stays |
 | `n` on the start page | **New factory.** In any folder. One that is not there yet is made |
 | `n` in a factory | **Give work.** Say what should be done, choose the workflow, who builds and who reviews. It runs by itself, also when you close the screen |
-| `Enter` on a task | **Follow it.** Each step, who did it, how long it took, what was handed over, where a review sent it back, and which files changed |
+| `Enter` on a task | **Follow it.** Each step, who did it, how long it took, what was handed over, where a review sent it back, and which files changed. While Claude Code or Codex works, you see what it reads, runs and changes |
+| `t` on a task | **Talk to its agent**, once that has stopped. It goes on in its own session. A question gets an answer and moves nothing, a change goes on along the workflow |
+| `d` on a task | **See the change,** line by line |
+| `Enter` on a role, on Setup | **Choose which AI works for it.** It is suggested whenever you give work |
 | `c` on an open line | **Hand it to a chat.** The words for your agent stand on the page first, and you choose the account |
 | `a`, `g`, `s` | **Decide.** Answer a question, send the work on or back, stop it |
 
 In a project without a factory, the Setup page starts with "Set up a factory here". It adds the missing files and shows them. Then `c` has one of your accounts fit them to the project, in a chat on the screen.
 
-**Merging stays with you.** At that step the screen offers your own agent, as the lead, with the words it gets. OpenFactory itself never merges or pushes.
+**Merging stays with you.** At that step one page shows the way so far, the files, and what the review said is open. `Enter` has your own agent do the step, after you read the words it gets. `b` sends the work back. OpenFactory itself never merges or pushes, and doesn't say that tests pass: what was run stands in the words of the agents.
 
 **About accounts**
 

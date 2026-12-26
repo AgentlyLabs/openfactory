@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { answerOf, canRead } from './events.mjs';
 import { clean } from './keys.mjs';
 import { git, program } from './read.mjs';
 
@@ -37,12 +38,14 @@ export function added(agents) {
     const agent = agents.find((a) => a.id === own?.agent && a.account);
     if (!agent || !NAME.test(name) || fs.existsSync(path.join(at, name, 'removed'))) return [];
     const env = { ...Object.fromEntries((agent.account.keys ?? []).map((k) => [k, undefined])), [agent.account.home]: path.join(at, name, 'home') };
-    return [{ name, agent: agent.id, command: whereIs(agent, at) ?? agent.command, run: agent.run, env, minutes: 60 }];
+    return [{ name, agent: agent.id, command: whereIs(agent, at) ?? agent.command, run: agent.run, ...speaks(agent, agent.run), env, minutes: 60 }];
   });
 }
+// An agent started our own way reports each thing it does, and can be spoken to again. One a person described prints its last message, no more.
+const speaks = (agent, run) => (agent && run === agent.run && run?.events && canRead(agent.id) ? { speaks: agent.id } : {});
 function listedWorkers(agents, dir) {
   const file = path.join(home(), 'workers.json');
-  if (!fs.existsSync(file)) return agents.filter((a) => a.run && whereIs(a, dir)).map((a) => ({ name: a.id, agent: a.id, command: whereIs(a, dir), run: a.run, env: {}, minutes: 60 }));
+  if (!fs.existsSync(file)) return agents.filter((a) => a.run && whereIs(a, dir)).map((a) => ({ name: a.id, agent: a.id, command: whereIs(a, dir), run: a.run, ...speaks(a, a.run), env: {}, minutes: 60 }));
   let list;
   try { list = JSON.parse(fs.readFileSync(file, 'utf8')).workers; } catch { stop(`Can't read ${file} as JSON`); }
   if (!Array.isArray(list) || !list.length) stop(`${file} needs a "workers" list`);
@@ -56,7 +59,7 @@ function listedWorkers(agents, dir) {
     const env = w.env ?? {};
     if (Object.entries(env).some(([k, v]) => SECRET.test(k) || typeof v !== 'string') || [...Object.values(env), ...run.builder, ...run.reviewer].some((v) => lines(v) !== v.replace(/\t/g, ' ') && lines(v) !== v)) bad('has a key in it. Sign in with the tool itself; no key belongs here');
     if (w.minutes !== undefined && !(w.minutes > 0)) bad('needs "minutes" above 0');
-    return { name: w.name, ...(agent ? { agent: agent.id } : {}), command: w.command ?? agent?.command ?? bad('needs a "command"'), run, env, minutes: w.minutes ?? 60 };
+    return { name: w.name, ...(agent ? { agent: agent.id } : {}), command: w.command ?? agent?.command ?? bad('needs a "command"'), run, ...speaks(agent, run), env, minutes: w.minutes ?? 60 };
   });
 }
 
@@ -78,6 +81,9 @@ export const channels = (at, n) => [['in', 'r'], ['out', 'wx'], ['err', 'wx']].m
 export function head(file, most) { const fd = fs.openSync(file, 'r'); try { const b = Buffer.alloc(Math.min(fs.fstatSync(fd).size, most)); fs.readSync(fd, b, 0, b.length, 0); return b.toString('utf8'); } finally { fs.closeSync(fd); } }
 /** The end of a file, however long it is. */
 export function tail(file, most) { const fd = fs.openSync(file, 'r'); try { const all = fs.fstatSync(fd).size; const b = Buffer.alloc(Math.min(all, most)); fs.readSync(fd, b, 0, b.length, all - b.length); return b.toString('utf8'); } finally { fs.closeSync(fd); } }
+const MOST = 8_000_000; // of what one agent reported: the beginning of a longer one is read, and its end, which says how it went
+/** What an agent reported into this file. */
+export const reported = (file) => { try { const more = fs.statSync(file).size - MOST; return more > 0 ? `${head(file, MOST)}\n${tail(file, Math.min(more, 1_000_000))}` : head(file, MOST); } catch { return ''; } };
 const out = (dir, ...args) => { const r = git(dir, args); return r.status === 0 ? r.stdout.trim() : stop(`git ${args[0]}: ${(r.stderr || r.error?.message || '').trim()}`); };
 
 // What the work looks like now: the branch, its commit, and every file Git doesn't ignore. Git writes that as one tree, through an index of
@@ -169,9 +175,13 @@ export function start(dir, task, { now = new Date(), ...more } = {}) {
   return { ...load(id), left: out(top, 'status', '--porcelain') !== '' };
 }
 
+const line = (text) => clean(text.split('\n')[0]).slice(0, 200);
+
+/** The steps that say where a task stands: a question somebody only answered, or could not, moves nothing. */
+export const standing = (steps) => steps.slice(0, steps.findLastIndex((s) => !(s.asked && !s.running && (s.only || (!s.ok && s.changed === false)))) + 1);
 // The newest words of each role, oldest first: a step that broke off takes nothing away from what was said before it.
 export function said(all) {
-  const steps = all.filter((s) => s.role !== 'person');
+  const steps = all.filter((s) => s.role !== 'person' && !s.only);
   const kept = steps.filter((s, i) => s.handover && !steps.slice(i + 1).some((t) => t.role === s.role && t.handover));
   const last = steps.at(-1);
   if (!last) return '';
@@ -217,30 +227,32 @@ export function note(run, record) {
 }
 
 // `mode` is how the worker starts: one that builds, or one that only reads. In a workflow, `judge` reads its last line.
-export async function step(run, worker, role, { mode = role, text = prompt(run, role), judge, more } = {}) {
+export async function step(run, worker, role, { mode = role, text = prompt(run, role), judge, more, session } = {}) {
   const busy = run.steps.find((s) => s.running);
   if (busy) stop(`${busy.worker} is still at work on this task, as process ${Math.abs(busy.pid)}. Wait for it, or stop that process`);
   const file = [run.work, run.project].every((d) => find(worker.command, d)) ? find(worker.command, run.work) : stop(`${worker.command} is not installed, or is inside the project`);
   const n = (run.steps.at(-1)?.n ?? 0) + 1;
   const at = (end) => path.join(run.at, `${n}.${end}`);
   const began = Date.now();
-  put(at('start'), JSON.stringify({ worker: worker.name, role, ...more, pid: process.pid, booted: booted(), began: new Date(began).toISOString() }));
+  put(at('start'), JSON.stringify({ worker: worker.name, role, agent: worker.agent, speaks: worker.speaks, ...more, pid: process.pid, booted: booted(), began: new Date(began).toISOString() }));
   const before = state(run.work, at('before'));
   // A worker started from inside an agent's session is a session of its own.
   const env = apart(process.env);
-  const [o, e] = [fs.openSync(at('md'), 'wx', 0o600), fs.openSync(at('log'), 'wx', 0o600)];
-  const r = await finish(file, worker.run[mode].map((a) => (a === '{task}' ? text : a)), { cwd: run.work, env: { ...env, ...worker.env }, stdio: ['ignore', o, e] }, worker.minutes * 60000, (pid) => put(at('pid'), String(pid)));
+  const [o, e] = [fs.openSync(at(worker.speaks ? 'out' : 'md'), 'wx', 0o600), fs.openSync(at('log'), 'wx', 0o600)];
+  const r = await finish(file, [...(session ? worker.run.resume : worker.run)[mode], ...(worker.speaks ? worker.run.events : [])].map((a) => (a === '{task}' ? text : a === '{session}' ? session : a)), { cwd: run.work, env: { ...env, ...worker.env }, stdio: ['ignore', o, e] }, worker.minutes * 60000, (pid) => put(at('pid'), String(pid)));
   fs.closeSync(o); fs.closeSync(e);
   const after = state(run.work, at('after'));
   const same = before !== null && before === after;
   const end = (f, size) => lines(tail(f, size).trim());
+  const heard = worker.speaks ? answerOf(worker.speaks, reported(at('out')), run.work) : null;
+  if (heard) put(at('md'), heard.done ? heard.final : '');
   const handover = end(at('md'), 12000);
-  const judged = judge?.(handover);
+  const judged = judge?.(handover, { changed: !same });
   const verdict = !judge && role === 'reviewer' ? /^verdict: (ready|not ready)\.?$/i.exec(handover.split('\n').at(-1).replace(/[*_`#]/g, '').trim())?.[1].toLowerCase() : undefined;
-  const why = r.why === 'time' ? `stopped after ${worker.minutes} minutes` : r.why === 'you' ? 'was stopped by you' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}`
+  const why = r.why === 'time' ? `stopped after ${worker.minutes} minutes` : r.why === 'you' ? 'was stopped by you' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : heard && !heard.done ? 'ended before it was done'
     : mode === 'reviewer' && !same ? (before && after ? 'the reviewer changed files, so this review does not count' : 'Git could not compare the files, so this review does not count')
       : !handover ? 'said nothing at the end' : judge ? judged.why ?? '' : role === 'reviewer' && !verdict ? 'the review ended without a verdict' : '';
-  const done = { n, worker: worker.name, role, ...more, ok: !why, why, verdict, ...(why ? {} : judged), changed: !same, seconds: Math.round((Date.now() - began) / 1000), began: new Date(began).toISOString(), handover };
+  const done = { n, worker: worker.name, role, agent: worker.agent, ...(heard?.session && worker.run.resume ? { session: heard.session } : {}), ...more, ok: !why, why, verdict, ...(why ? {} : judged), changed: !same, seconds: Math.round((Date.now() - began) / 1000), began: new Date(began).toISOString(), handover };
   put(at('json'), JSON.stringify(done, null, 2));
   return { ...done, log: at('log'), lastWords: end(at('log'), 4000).split('\n').slice(-3).join('\n').slice(-600), branch: git(run.work, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim() || out(run.work, 'rev-parse', 'HEAD'), loose: git(run.work, ['status', '--porcelain']).stdout.trim() !== '' };
 }
