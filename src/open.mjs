@@ -11,10 +11,12 @@ import { git, program } from './read.mjs';
 import { projectFolder } from './base.mjs';
 import { ask, cleanEnv, endAll, NOTHING, statusOf, withTasks, copyOf, isIn } from './factories.mjs';
 import { finds, spot } from './find.mjs';
+import { answerOf } from './events.mjs';
 import { flowsOf } from './flow.mjs';
-import { fill, formOf, newAccountForm, newFactory, newChat, newTask } from './form.mjs';
+import { fill, formOf, newAccountForm, newFactory, newChat, newRole, newTask } from './form.mjs';
 import { clean } from './keys.mjs';
-import { own, apart, home, list, load, newLog, stopRun, workers } from './run.mjs';
+import { choose, chosenFor } from './roles.mjs';
+import { own, apart, home, list, load, newLog, stopRun, tail, workers } from './run.mjs';
 import { OURS, removeChat, canChat, chatOf, chats, newChatIn, send } from './chats.mjs';
 import { roomOf, talkingTo, hasSide, stops, arrange, choices, frame, inside, opening, page, readToEnd, roomIn, settle, TABS, topOf, welcome } from './screen.mjs';
 import { found, wantsOf } from './talk.mjs';
@@ -44,6 +46,11 @@ export function press({ sure, ...state }, key, { high = 20, long = Infinity, top
   if (act?.twice && !sure) return { ...state, sure: true };
   if (act?.stop) return sure ? { ...state, stop: act.stop } : { ...state, sure: true };
   if (act) return { ...state, act };
+  // The step that is the person's: Enter says yes to it, or has their own agent do it, once they have read what that agent is told.
+  if (key === 'return' && state.open && here.approve && state.sent?.id !== here.id) {
+    if (here.own) return { ...state, act: here.acts.find((a) => a.key === 'g') };
+    return ready ? { ...state, start: { helper: 0, task: here.task } } : { ...state, paged: true, from: Math.max(0, long - high) };
+  }
   // Nobody hands on words they have not seen, so before the end of them the key does nothing.
   if (state.open && here.task && state.sent?.id !== here.id && /^[1-9]$/.test(key)) return !ready ? state : { ...state, start: { helper: Number(key) - 1, task: here.task } };
   // In the sidebar the page follows, so a person sees where they are going before they go in.
@@ -106,6 +113,23 @@ export function changesOf(run) {
   } catch { /* its folder is gone, for one that was merged and cleaned up */ }
   const files = r.status !== 0 ? [] : clean([...r.stdout.split('\n').filter(Boolean).map((l) => { const [plus, minus, ...file] = l.split('\t'); return { file: file.join(' '), plus: Number(plus) || 0, minus: Number(minus) || 0 }; }), ...fresh.map((file) => ({ file, plus: null, minus: 0 }))]);
   return { id: `task:${run.id}`, as: stageOf(run), files, plus: files.reduce((n, f) => n + f.plus, 0), minus: files.reduce((n, f) => n + f.minus, 0) };
+}
+
+const SHOWN = 400; // lines of a change on the screen
+/** The change itself, line by line. New files Git does not know yet are only named, with the others. */
+export function diffOf(run) {
+  let r = { stdout: '' };
+  try { r = git(run.work, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', run.base, '--'], { timeout: 5000 }); } catch { /* its folder is gone */ }
+  const all = r.stdout.split('\n').filter((l, i, a) => l || i < a.length - 1);
+  return { id: `task:${run.id}`, work: run.work, lines: all.length ? all.slice(0, SHOWN).map((l) => clean(l.replace(/\t/g, '  '))) : ['Nothing that Git knows of changed'], more: Math.max(0, all.length - SHOWN) };
+}
+/** What the agent of a running step has done so far, the newest of it. Null for one that reports only at its end. */
+export function liveOf(run) {
+  const s = run.steps.at(-1);
+  if (!s?.running || !s.speaks) return null;
+  let text = '';
+  try { text = tail(path.join(run.at, `${s.n}.out`), 400_000); } catch { /* it has just begun */ }
+  return { id: `task:${run.id}`, items: answerOf(s.speaks, text, run.work).items.slice(-20) };
 }
 
 const version = () => JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -180,6 +204,7 @@ export function show(factories, cli, { env = process.env, folder, view: first, w
       state = settle(state);
       const x = state.open?.steps && tasks.find((y) => `task:${y.id}` === state.open.id);
       if (x && (state.changed?.id !== state.open.id || state.changed.as !== stageOf(x))) state = { ...state, changed: changesOf(x) };
+      state = { ...state, live: x ? liveOf(x) : null };
     };
     // Chats are files too. The open one is looked at often while it answers, so its words appear as they are written.
     let chatsAt = 0;
@@ -316,11 +341,12 @@ export function show(factories, cli, { env = process.env, folder, view: first, w
       const room = roomIn(state.accounts);
       if (of.kind === 'chat') { const all = state.accounts ?? accounts(); return newChat({ names: all.map((a) => a.name), room, chats: chatsOf(all), account: of.account, words: of.words, ours: of.ours, folder: at?.folder ?? folderHere ?? home() }); }
       if (of.kind === 'factory') return newFactory(folderHere && !wide ? folderHere : `~${path.sep}`);
-      if (of.kind !== 'new') { const t = state.status[at.folder]?.tasks?.find((x) => x.id === of.task); return t ? formOf(of, t, names(at), room) : undefined; }
+      if (!['new', 'role'].includes(of.kind)) { const t = state.status[at.folder]?.tasks?.find((x) => x.id === of.task); return t ? formOf(of, t, names(at), room) : undefined; }
+      if (of.kind === 'role') return newRole({ ...of, names: names(at), now: state.status[at.folder]?.ai?.[of.role], room });
       let flows = [];
       let why = '';
       try { flows = flowsOf(copyOf(at.folder)); } catch (e) { why = clean(e.message).replace(/\.$/, ''); }
-      return newTask({ flows, why, names: names(at), room, loose: fs.existsSync(at.folder) && git(at.folder, ['status', '--porcelain']).stdout.trim() !== '' });
+      return newTask({ flows, why, names: names(at), room, ai: chosenFor(at.folder), loose: fs.existsSync(at.folder) && git(at.folder, ['status', '--porcelain']).stdout.trim() !== '' });
     };
     const setUp = (at) => {
       const job = state.status[at.folder]?.setup?.start === 'empty' ? 'new' : 'setup';
@@ -444,6 +470,7 @@ export function show(factories, cli, { env = process.env, folder, view: first, w
         }
         if (args) {
           const at = state.factories[state.at - 1];
+          if (form.kind === 'role') { try { choose(at.folder, ...args); } catch (e) { return wrong(clean(e.message)); } state = settle({ ...state, status: { ...state.status, [at.folder]: { ...state.status[at.folder], ai: chosenFor(at.folder) } } }); return draw(); }
           state = { ...state, note: undefined, ...(form.kind === 'new' ? { open: null, tab: TABS.indexOf('Work'), expect: { folder: at.folder, known: list().map((t) => t.id) } } : { sent: { id: `task:${form.task}`, steps: load(form.task).steps.length, says: 'It goes on …' } }) };
           begin(args, at);
         }
@@ -488,6 +515,7 @@ export function show(factories, cli, { env = process.env, folder, view: first, w
       if (halt) stopTask(halt);
       if (act?.form) try { state = { ...state, form: formFor(act.form, at), from: 0, paged: false }; } catch (e) { return wrong(clean(e.message)); }
       if (act?.setup) setUp(at);
+      if (act?.diff) state = { ...state, from: 0, paged: true, diff: state.diff?.id === state.open.id ? undefined : diffOf(load(state.open.id.slice(5))) };
       if (act?.takeOff) { const a = state.accounts.find((x) => x.name === act.takeOff); takeOff(a).then(safe(() => { if (!left) { asking = false; state = settle({ ...state, open: null, line: 0, from: 0 }); readAccounts(); draw(); } }), safe((e) => { if (!left) wrong(clean(e.message)); })); }
       if (act?.signIn) {
         try { return lend({ ...openWith(state.accounts.find((x) => x.name === act.signIn), { signIn: true }), folder: home(), after: () => { asking = false; readAccounts(); } }); } catch (e) { return wrong(clean(e.message)); }

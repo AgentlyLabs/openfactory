@@ -20,7 +20,8 @@ import { toPage } from './page.mjs';
 import { toBoard, toDiff, toText } from './report.mjs';
 import { list, load, start, step, workers } from './run.mjs';
 import { limitProblem, toWatch, watch } from './watch.mjs';
-import { byPerson, flowOf, follow as goAlong, whereTo } from './flow.mjs';
+import { byPerson, flowOf, follow as goAlong, reading, talk, whereTo } from './flow.mjs';
+import { chosenFor } from './roles.mjs';
 import { goals, toGoals } from './goals.mjs';
 import { byNpm, latest, mayLook, newer, update } from './update.mjs';
 
@@ -63,9 +64,11 @@ Sets up a project for coding agents, and tests it against the OpenFactory standa
   ${COMMAND} run "<task>"      give a task to an agent, in a worktree of its own. For projects you trust
       --with <worker>         which one, from ~/.openfactory/workers.json or the agents found here
       --workflow <name>       follow a page of factory/workflows/, with a fresh agent for each step, until a person is needed
-      --review-with <worker>  another one for the steps that only read 
+      --review-with <worker>  another one for the steps that only read
+                              without these two, the AI you chose for each role on the Setup page works
                               --answer "<text>" replies to a question, --next <step> goes on after a step you did yourself
       --on <id>               go on with a task: another worker takes over, or --as reviewer reads it
+                              --say "<words>" talks to its newest agent, or to that of step n with --to <n>, once it has stopped
                               "run" alone lists your tasks and workers
 
   ${COMMAND} guide [name]      print the steps for an agent to follow
@@ -171,7 +174,7 @@ async function runTask(argv) {
   for (const k of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|NAMESPACE)$/.test(k)) delete process.env[k];
   const lines = (text) => text.split('\n').map(clean).join('\n');
   const value = (flag) => { const i = argv.indexOf(flag); return i < 0 ? undefined : argv.splice(i, 2)[1] ?? ''; };
-  const [who, as, id, name, reader, answer, next] = ['--with', '--as', '--on', '--workflow', '--review-with', '--answer', '--next'].map(value);
+  const [who, as, id, name, reader, answer, next, say, to] = ['--with', '--as', '--on', '--workflow', '--review-with', '--answer', '--next', '--say', '--to'].map(value);
   const role = as ?? 'builder';
   const wrong = argv.find((a) => a.startsWith('-'));
   if (wrong) return fail(`Unknown option ${wrong}`);
@@ -179,6 +182,7 @@ async function runTask(argv) {
   if (argv.length > 1) return fail('Put the task in quotes, as one text');
   if (argv.length && !argv[0].trim()) return fail('The task is empty');
   try {
+    if (say === undefined ? to !== undefined : id === undefined || [who, as, reader, answer, next].some((x) => x !== undefined)) return fail('--say goes with --on <id>, and --to <step> with it. The agent of that step answers');
     const all = workers(AGENTS, '.');
     if (!argv.length && id === undefined) {
       const tasks = list().map((t) => `  ${t.id}\n    ${t.steps.map((s) => `${s.role} ${s.worker}: ${s.ok ? s.verdict ?? (s.ask ? `asks: ${s.ask}` : 'done') : s.why}`).join(' · ') || 'no step ended yet'}${t.flow && t.steps.length && whereTo(t).stop ? `\n    waits: ${whereTo(t).stop}` : ''}`);
@@ -192,17 +196,29 @@ async function runTask(argv) {
     if (flowing && as !== undefined) return fail('In a workflow the page says who does a step, so it takes no --as');
     if (!flowing && [reader, answer, next].some((x) => x !== undefined)) return fail('--review-with, --answer and --next go with a task that follows a workflow');
     if (!before && [answer, next].some((x) => x !== undefined)) return fail('--answer and --next go with --on <id>');
-    // Without another word, who built goes on building and who read goes on reading.
-    const used = (reads) => before?.steps.findLast((s) => s.reads === reads)?.worker ?? before?.workers?.[Number(reads)];
-    const names = [who ?? used(false), reader ?? used(true) ?? who];
-    const [worker, other] = names.map((n) => (n === undefined ? all[0] : all.find((w) => w.name === n)));
-    if (!worker || (flowing && !other)) return fail(`No worker ${(worker ? names[1] : names[0]) ?? 'found'}. There are: ${all.map((w) => w.name).join(', ') || 'none'}`);
+    // The one named now, then who did this role before in the task, who was named at its start, and who the person chose for the role. After that,
+    // who built goes on building and who read goes on reading.
+    const given = before?.given ?? [who ?? null, reader ?? null];
+    const chosen = chosenFor(before?.project ?? '.');
+    const did = before?.steps.filter((s) => s.role !== 'person') ?? [];
+    const nameFor = (by, reads) => (reads && flowing ? reader : who) ?? did.findLast((s) => s.role === by)?.worker ?? given[Number(reads)] ?? chosen[by] ?? (flowing ? did.findLast((s) => s.reads === reads)?.worker : undefined) ?? before?.workers?.[Number(reads)] ?? who ?? all[0]?.name;
+    const workerFor = (by, reads) => { const n = nameFor(by, reads); const w = all.find((x) => x.name === n); if (!w) throw new Error(`No worker ${n ?? 'found'}${n && n === chosen[by] ? `, which you chose for the role "${by}" on the Setup page` : ''}. There are: ${all.map((x) => x.name).join(', ') || 'none'}`); return w; };
+    let task = before;
+    if (say !== undefined) {
+      const s = await talk(before, { words: say, to, workers: all, tell: ({ worker: w, role: by }) => console.error(lines(`${w.name}, ${by}, goes on in its session. Task: ${id}`)) });
+      if (!s.ok || s.verdict === 'not ready') process.exitCode = 1;
+      if (!s.ok || s.only || s.ask || !flowing) return console.log(lines(`${s.only ? s.handover.split('\n').slice(0, -1).join('\n').trimEnd() : s.handover}\n\n${s.ok ? s.only ? 'Only an answer: the task stands where it stood.' : s.ask ? `It asks: ${s.ask}` : `Done, ${s.changed ? 'files changed' : 'no file changed'}.` : `${s.worker} ${s.why}${s.lastWords ? `\nIts last words: ${s.lastWords}` : ''}`}\nLog: ${s.log}`));
+      task = load(id);
+    }
     if (flowing) {
+      const flow = before ? null : flowOf(git('.', ['rev-parse', '--show-toplevel']).stdout.trim() || '.', name);
+      // Whoever is missing is said before anything starts.
+      const first = flow && [...new Set(flow.steps.flatMap((x) => (x.by.length === 1 ? x.by.map((b) => [b, reading(flow, x, b)]) : [])).filter(([b]) => flow.roles[b]?.edits || flow.roles[b]?.reviews).map(([b, reads]) => workerFor(b, reads).name))];
       if (before && (answer !== undefined || next !== undefined)) byPerson(before, { answer, next });
-      const task = before ?? start('.', argv[0], { flow: flowOf(git('.', ['rev-parse', '--show-toplevel']).stdout.trim() || '.', name), workers: [worker.name, other.name] });
+      task ??= start('.', argv[0], { flow, given, workers: [who ?? first[0], reader ?? who ?? first[0]] });
       if (task.left) console.error('Your changes that are not committed are not part of this task.');
       console.error(lines(`Task: ${task.id}, following ${task.flow.file}\nFolder: ${task.work}`));
-      const r = await goAlong(task.id, { pick: (reads) => (reads ? other : worker), tell: ({ worker: w, role: by, at, done }) => console.error(lines(done ? `  ${done.ok ? 'done' : done.why}, ${done.seconds} s${done.next ? `, next: ${done.next}` : ''}` : `${at.title}: ${w.name} as ${by}`)) });
+      const r = await goAlong(task.id, { pick: workerFor, tell: ({ worker: w, role: by, at, done }) => console.error(lines(done ? `  ${done.ok ? 'done' : done.why}, ${done.seconds} s${done.next ? `, next: ${done.next}` : ''}` : `${at.title}: ${w.name} as ${by}`)) });
       const ask = r.run.steps.at(-1)?.ask;
       if (r.failed || ask) process.exitCode = 1;
       const on = `${COMMAND} run --on ${task.id}`;
@@ -211,7 +227,8 @@ async function runTask(argv) {
       const how = r.failed ? `"${r.at.title}" stopped: ${r.failed.why}\nLog: ${r.failed.log}\nGo on: ${on} ${r.reads ? '--review-with' : '--with'} <worker>` : r.end ? 'The workflow is at its end.' : `${r.stop.replace(/[.?!]$/, '')}${/[?!]$/.test(r.stop) ? r.stop.at(-1) : '.'}\n${ask ? `Answer: ${on} --answer "..."` : `Go on after it: ${on} --next <step>`}`;
       return console.log(lines(`${r.run.steps.findLast((s) => s.handover)?.handover ?? ''}\n\n${how}\nThe work is in ${task.work}, ${branch ? `on the branch ${branch}` : 'on no branch'}${loose ? ', and not all of it is committed' : ''}. Nothing was pushed, merged or put live by OpenFactory.`));
     }
-    const task = before ?? start('.', argv[0], { workers: [worker.name, worker.name] });
+    const worker = workerFor(role, role === 'reviewer');
+    task ??= start('.', argv[0], { given: [who ?? null, null], workers: [worker.name, worker.name] });
     if (role === 'reviewer' && !task.steps.length) return fail('Nothing was built in this task yet');
     if (task.left) console.error('Your changes that are not committed are not part of this task.');
     console.error(`${worker.name} starts as ${role}. Task: ${task.id}\nFolder: ${task.work}`);

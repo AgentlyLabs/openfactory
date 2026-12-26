@@ -61,3 +61,7 @@ export function tomlTables(text, key) {
   }
   return out;
 }
+
+// An agent reads signs that a terminal doesn't show, so they are taken out. A joiner stays where a script or an emoji needs it.
+export const seen = (t) => t.replace(/(?![\u200c\u200d\ufe0e\ufe0f])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cs}\p{Co}\p{Cn}\u2800]/gu, '')
+  .replace(/([\ufe0e\ufe0f])[\ufe0e\ufe0f]+/g, '$1').replace(/(?<![\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}#*])[\u200c\u200d\ufe0e\ufe0f]|[\u200c\u200d](?![\p{L}\p{M}\p{Extended_Pictographic}])/gu, '').replace(/\s+/g, ' ').trim();

@@ -28,17 +28,21 @@ export const newFactory = (folder) => ({ kind: 'factory', title: 'Set up a facto
   says: ['Next you see what it would add. Nothing is written into a project before you say so there.'] });
 
 /** A new piece of work. `flows` are the workflows of the project, or `why` says why none can be followed. */
-export function newTask({ flows, why, names, loose, room = {} }) {
+export function newTask({ flows, why, names, loose, room = {}, ai = {} }) {
   const flow = [...flows.map((f) => ({ value: f.id, label: f.name, does: f.does })), { value: null, label: 'One agent, without a workflow', does: 'it builds, and stops' }];
-  const who = pickOf(names, room);
+  // What was chosen for each role stands first, and then no name goes along.
+  const set = Object.entries(ai).filter(([, w]) => names.includes(w));
+  const who = [...(set.length ? [{ value: null, label: 'As you set it for each role', does: set.map(([r, w]) => `${r}: ${w}`).join(' · ') }] : []), ...pickOf(names, room)];
   const first = Math.max(0, names.findIndex((n) => free(room[n])));
   // Fresh eyes: another account or agent reads, where one has room.
   const second = names.findIndex((n, i) => i !== first && free(room[n]));
   const other = second < 0 ? first : second;
-  return { kind: 'new', title: 'Give work', send: 'Start', on: 0, fields: [text('task', 'What should be done?', 'In your own words. The agent gets exactly this.'), choice('flow', 'How', flow, flow.findIndex((f) => f.value === 'feature')), choice('builder', 'Who builds', who, first), choice('reader', 'Who reviews', who, other)],
+  return { kind: 'new', title: 'Give work', send: 'Start', on: 0, fields: [text('task', 'What should be done?', 'In your own words. The agent gets exactly this.'), choice('flow', 'How', flow, flow.findIndex((f) => f.value === 'feature')), choice('builder', 'Who builds', who, set.length ? 0 : first), choice('reader', 'Who reviews', who, set.length ? 0 : other)],
     says: [...(names.length ? [] : ['No agent was found here. Install Claude Code or Codex first, or list yours in workers.json.']), ...(why ? [`No workflow can be followed yet: ${why}.`] : []), ...(loose ? ['Your changes that are not committed are not part of it.'] : []),
       'It works by itself, in a copy of its own, with the permissions of that agent. Only for a project you trust. Nothing is merged without you.'], blocked: !names.length };
 }
+/** Which AI works for a role from now on. */
+export const newRole = ({ role, name, names, now, room = {} }) => ({ kind: 'role', role, title: `Which AI works as ${name}?`, send: 'Keep it', on: 0, fields: [choice('who', name, [{ value: null, label: 'No fixed one', does: 'you choose when you give work' }, ...pickOf(names, room)], names.indexOf(now) + 1)], says: ['Only for this project, and only for you. A task that has begun stays with who works on it.'] });
 /** The form behind a key on a task. */
 export function formOf(of, t, names, room = {}) {
   const who = pickOf(names, room);
@@ -47,14 +51,18 @@ export function formOf(of, t, names, room = {}) {
   const next = same >= 0 && free(room[t.worker]) ? same : names.findIndex((n) => n !== t.worker && free(room[n]));
   if (of.kind === 'answer') return { ...of, title: t.ask ?? 'Answer', send: 'Send the answer', on: 0, says: ['The one who asked goes on, and everyone after sees what you decided.'], fields: [text('answer', 'Your answer')] };
   if (of.kind === 'again') return { ...of, title: 'Go on', send: 'Go on', on: 0, says: ['It gets the same copy, and what was handed over so far.'], fields: [choice('who', 'Who goes on', who, next)], blocked: !names.length };
+  if (of.kind === 'talk') { const all = t.talks.filter((s) => names.includes(s.worker)); return { ...of, title: 'Talk to an agent of this task', send: 'Send', on: 0, blocked: !all.length, fields: [text('say', 'What do you want to say?', 'A question, or something it should change.'), choice('to', 'To', all.map((s) => ({ value: String(s.n), label: `${s.title}: ${s.worker}`, does: `it did this step as the ${s.role}, and remembers it` })))],
+    says: all.length ? ['It goes on in its own session, in the same copy. A question gets an answer, and the task stays where it stands. A change moves on from its step, so it is reviewed again where your workflow says so.'] : ['The account that did this is not here any more, and only that one has the session.'] }; }
   const ways = of.ways.map((id) => t.ways.find((w) => w.id === id)).filter(Boolean).map((w) => ({ value: w.id, label: w.title }));
-  return { ...of, title: 'Where does it go now?', send: 'Send it on', on: 0, says: [], fields: [choice('next', 'To', ways, ways.findIndex((w) => w.value === of.first)), text('say', 'What the next one should know', 'You can leave this empty.')] };
+  return { ...of, title: of.back ? 'Send it back' : 'Where does it go now?', send: 'Send it on', on: 0, says: [], fields: [choice('next', 'To', ways, ways.findIndex((w) => w.value === of.first)), text('say', 'What the next one should know', 'You can leave this empty.')] };
 }
 
 /** The command a filled form stands for, or the field that is still missing. */
 export function commandOf(form) {
   const v = (id) => valueOf(form, id);
-  if (form.kind === 'new') return !v('task') ? { missing: 'task' } : { args: ['run', v('task'), ...(v('flow') ? ['--workflow', v('flow'), '--review-with', v('reader')] : []), '--with', v('builder')] };
+  if (form.kind === 'new') return !v('task') ? { missing: 'task' } : { args: ['run', v('task'), ...(v('flow') ? ['--workflow', v('flow'), ...(v('reader') ? ['--review-with', v('reader')] : [])] : []), ...(v('builder') ? ['--with', v('builder')] : [])] };
+  if (form.kind === 'role') return { args: [form.role, v('who')] };
+  if (form.kind === 'talk') return !v('say') ? { missing: 'say' } : { args: ['run', '--on', form.task, '--say', v('say'), '--to', v('to')] };
   if (form.kind === 'chat') return { args: [v('account'), v('named') || v('model') || null, v('words') || '', ...(form.folder === undefined ? [] : [v('folder')])] };
   if (form.kind === 'factory') return !v('folder') ? { missing: 'folder' } : { args: [v('folder')] };
   if (form.kind === 'account') return !v('name') ? { missing: 'name' } : { args: [v('agent'), v('name')] };

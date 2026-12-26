@@ -7,6 +7,7 @@ import { clean } from './keys.mjs';
 import { goals } from './goals.mjs';
 import { agents, projectOf, running as live } from './live.mjs';
 import { program, readInside, within } from './read.mjs';
+import { chosenFor } from './roles.mjs';
 import { discard, home, keepNew, list } from './run.mjs';
 import { taskOf } from './tasks.mjs';
 import { counted } from './pace.mjs';
@@ -178,7 +179,7 @@ export async function statusOf(factory, cli, now = () => Date.now()) {
   const factoryOf = (d) => { const f = d.value?.facts?.factory; const flows = f?.workTypes ?? []; const all = flows.flatMap((w) => w.steps ?? []); return { home: !!f, start: d.value?.facts?.start ?? null,
     ...(f?.roles?.length ? { team: { roles: f.roles.map(({ id, name, edits, reviews, hands }) => ({ id, name: name ?? id, edits: !!edits, reviews: !!reviews, hands: hands ?? [] })), flows: flows.map((w) => w.name ?? w.id), asks: all.filter((x) => x.asks).length, checks: all.filter((x) => x.uses?.includes('check')).length, steps: all.length } } : {}) }; };
   return withTasks(clean({
-    setup: factoryOf(setup), apart: { working, needs, live: working.length > 0 || here.some((a) => a.recent) },
+    setup: factoryOf(setup), ai: chosenFor(factory.folder), apart: { working, needs, live: working.length > 0 || here.some((a) => a.recent) },
     at: now(), pace: flow.value?.pace ?? null, rows: setup.value?.rows ?? [], findings: setup.value?.findings ?? [], met: setup.value?.met ?? 0, without: setup.value?.facts?.standard?.without ?? [],
     departments: (setup.value?.departments ?? []).map(({ id, title, met, rows, meets, findings }) => ({ pace: lists.get(id) ?? null, title, met, of: rows.length, meets, broken: findings.filter((x) => x.level === 'problem').length })),
     // Without a job that measures, the limits stand there unmeasured, which is what the person should see.

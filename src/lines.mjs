@@ -1,5 +1,6 @@
 // The lines of a page a person can open: what each one is, why it matters and what to do about it. A line that an agent can take on has a
 // task, in words the person reads before anything starts.
+import { seen } from './keys.mjs';
 import { taskLine } from './tasks.mjs';
 import { withUnit } from './watch.mjs';
 
@@ -24,9 +25,6 @@ export function faults(s, r) {
   return [...all].map(([message, files]) => ({ message, files: [...new Set(files)] }));
 }
 const large = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-// An agent reads signs that a terminal doesn't show, so they are taken out. A joiner stays where a script or an emoji needs it.
-export const seen = (t) => t.replace(/(?![\u200c\u200d\ufe0e\ufe0f])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cs}\p{Co}\p{Cn}\u2800]/gu, '')
-  .replace(/([\ufe0e\ufe0f])[\ufe0e\ufe0f]+/g, '$1').replace(/(?<![\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}#*])[\u200c\u200d\ufe0e\ufe0f]|[\u200c\u200d](?![\p{L}\p{M}\p{Extended_Pictographic}])/gu, '').replace(/\s+/g, ' ').trim();
 // Only what is put into a task is ever shortened, so what the agent may do always stands at its end.
 const short = (t, most = 1600) => (t.length > most ? `${t.slice(0, most)} … (shortened)` : t);
 const ended = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
@@ -55,6 +53,10 @@ const need = (x) => ({ id: `need:${x.who}|${x.what}`, of: x, title: x.what, stat
 ...(x.closed ? {} : { verb: 'Talk it through', task: `This waits for me: "${short(x.what)}".${x.who ? ` ${short(x.who, 100)} asks.` : ''}${x.why ? ` Behind it: ${ended(short(x.why))}` : ''} Find out what exactly I have to decide, or whether it still needs me at all. Then explain it in plain words, with the choices and your advice. Do nothing before I answer.` }) });
 const work = (x) => ({ id: `work:${x.who}|${x.what}`, of: x, title: x.what, state: 'good', since: x.since, parts: [['Who works on it', [x.who || 'an agent']], ['What to do', ['Nothing. To talk to it, go to the window it runs in.']]] });
 const goal = (g) => ({ id: `goal:${g.title}`, of: g, title: g.title, state: g.look.length || g.ask.length ? 'warn' : 'good', parts: [...(g.owner ? [['Who leads it', [g.owner]]] : []), ...(g.ask.length ? [['For you', g.ask]] : []), ...(g.look.length ? [['Needs a look', g.look]] : []), ...(g.alone.length ? [['Lands alone', g.alone]] : [])] });
+
+const role = (s, r) => ({ id: `role:${r.id}`, of: r, title: r.name, live: true, acts: [{ key: 'g', say: s.ai?.[r.id] ? 'Choose another AI for it' : 'Choose which AI works for it', form: { kind: 'role', role: r.id, name: r.name } }], parts: [
+  ['Works with', [s.ai?.[r.id] ?? 'The one you name when you give work, or else the first one found here.']],
+  ['What that means', ['It is suggested when you give work, and used by "openfactory run". One you name there still wins. A task that has begun stays with who works on it.', 'This is your own choice, kept in your home folder. The project does not hold it.']]] });
 
 /** The tasks nobody is at and nobody is asked about, the newest first. */
 export const through = (s) => (s.tasks ?? []).filter((t) => ['end', 'done', 'paused', 'new'].includes(t.state)).slice(-6).reverse();
@@ -93,7 +95,7 @@ function list(s, tab, { why = [], numbers = [] } = {}) {
     case 'Overview': return [...why.slice(0, 6).map((w) => ({ id: `why:${w.replace(/\d+/g, '')}`, of: w, title: w, state: 'warn', parts: [['What happened', [w]]], to: leads(s, w) })), ...needs.slice(0, 5), ...working.slice(0, 5)];
     case 'Work': return [...(s.goals ?? []).filter((g) => !g.done).map(goal), ...needs, ...working, ...through(s).map((t) => taskLine(t))];
     case 'Numbers': return numbers.map(number);
-    case 'Setup': return [...begin(s), ...[...s.rows.filter(isOpen), ...[...new Set(s.rows.map((r) => r.station))].flatMap((p) => s.rows.filter((r) => r.station === p && !isOpen(r)))].map((r) => row(s, r))];
+    case 'Setup': return [...begin(s), ...(s.setup?.team?.roles ?? []).filter((r) => r.edits || r.reviews).map((r) => role(s, r)), ...[...s.rows.filter(isOpen), ...[...new Set(s.rows.map((r) => r.station))].flatMap((p) => s.rows.filter((r) => r.station === p && !isOpen(r)))].map((r) => row(s, r))];
     default: return [];
   }
 }

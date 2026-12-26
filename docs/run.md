@@ -37,6 +37,26 @@ step, and ends by saying where the work goes next: on, or back when a review fou
 - The way is the one the page had when the task began. An agent that rewrites the page doesn't change it.
 - A step with several roles is yours to start: the page doesn't say whether each of them does it, or any one.
 
+## Talk to the agent of a step
+
+```bash
+openfactory run --on <id> --say "Why not a new table?"
+```
+
+The agent that did the newest step goes on in its own session, in the same folder, with the same permissions. `--to <n>` picks an earlier step: the newest one of each role can be asked.
+
+- **A question gets an answer,** and the task stays where it stands.
+- **A change moves on from that step,** like after any other. Where your workflow has a review next, it is reviewed again, and whoever goes on knows what you said.
+- **Nothing reaches an agent while it works.** Wait until it ended, or stop it.
+- It works with Claude Code and Codex, started the way we start them. A worker with its own `run` line keeps no session we know of.
+
+## Choose an AI for each role
+
+On the screen, on the Setup page of a factory, open a role and choose. From then on it is suggested when you give work, and `run` uses it for the steps of
+that role. `--with` and `--review-with` still win. A task that has begun stays with who works on it.
+
+The choice is yours alone, in `~/.openfactory/roles/`. The project doesn't hold it, so a teammate chooses their own.
+
 Everything on this page also works from the screen: `openfactory`, then `n`. [Which keys](good-to-know.md#everything-from-one-screen)
 
 ## Your workers
@@ -68,7 +88,7 @@ To add others, make `~/.openfactory/workers.json`:
 - The logs hold what the agent printed, readable only by you. Keys we recognise are taken out of the handover, not out of the logs.
 - On Windows it is untested.
 - A worker stops after 60 minutes, or after its `minutes`. So does what it started, unless that cut itself loose.
-- Everything about a task is in `~/.openfactory/runs/<id>/`: the task, each handover, each log and the worktree. The branch, and Git's copies of
+- Everything about a task is in `~/.openfactory/runs/<id>/`: the task, each handover, each log, what Claude Code and Codex reported while they worked, and the worktree. The branch, and Git's copies of
   the files, are in your project's `.git`. Nothing cleans up for you: `git worktree remove` takes the worktree away when you are done.
 - Codex in its sandbox can't commit in a worktree (seen on 2026-12-25), so its work waits there for you or the next worker to commit.
 - Codex as the reader can't write a file at all, so tests that need a temporary folder fail there (seen on 2026-12-26). It says so in its review. The

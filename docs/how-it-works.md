@@ -94,6 +94,8 @@ Under 5,300 lines of plain JavaScript, with no build step.
 | [`src/page.mjs`](../src/page.mjs) | The report as one HTML page |
 | [`src/factories.mjs`](../src/factories.mjs) | The list of your factories, and how each one is doing |
 | [`src/flow.mjs`](../src/flow.mjs) | Takes a task along the steps of a workflow, until a person is needed |
+| [`src/events.mjs`](../src/events.mjs) | What an agent reports while it works, in one form for all of them |
+| [`src/roles.mjs`](../src/roles.mjs) | Which AI you chose for each role |
 | [`src/pace.mjs`](../src/pace.mjs) | What was shipped and how fast, this week against the one before, and the verdict on a factory |
 | [`src/goals.mjs`](../src/goals.mjs) | Big pieces of work, and what is off in each |
 | [`src/open.mjs`](../src/open.mjs) | The keys and the loop of `open` |

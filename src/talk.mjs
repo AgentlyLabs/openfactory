@@ -16,7 +16,8 @@ export const percent = (used) => (used >= 90 ? ink(`${Math.round(used)}%`, 'bad'
 const DIFF = 6; // lines of a change that show
 const change = (i, w) => { const all = [...i.minus.map((l) => ['-', l, [255, 150, 140], [47, 29, 33]]), ...i.plus.map((l) => ['+', l, [140, 230, 170], [24, 42, 35]])]; return [`  ${ink(i.state === 'failed' ? '✗' : '✓', i.state === 'failed' ? 'bad' : 'good')} ${ends(bold(cut(i.file, w - 18)), `${ink(`+${i.plus.length}`, 'good')} ${ink(`-${i.minus.length}`, 'bad')}`, w - 4)}`,
   ...all.slice(0, DIFF).map(([k, l, c, g]) => `    ${on(ink(pad(cut(`${k} ${l}`, w - 6), w - 6), c), g)}`), ...(all.length > DIFF ? [dim(`    ${all.length - DIFF} more lines`)] : [])]; };
-const item = (i, w, tick) => (i.kind === 'text' ? ['', ...whole(i.text, w - 4).map((l) => `  ${l}`)] : i.kind === 'diff' ? change(i, w) : [`  ${i.state === 'running' ? spinner(tick) : i.state === 'failed' ? ink('✗', 'warn') : ink('✓', 'good')} ${dim(cut(i.what, w - 6))}`]);
+/** One thing an agent said, did or changed. */
+export const item = (i, w, tick) => (i.kind === 'text' ? ['', ...whole(i.text, w - 4).map((l) => `  ${l}`)] : i.kind === 'diff' ? change(i, w) : [`  ${i.state === 'running' ? spinner(tick) : i.state === 'failed' ? ink('✗', 'warn') : ink('✓', 'good')} ${dim(cut(i.what, w - 6))}`]);
 
 /** What the last answer was not allowed to do, all of it. */
 export const wantsOf = (chat) => { const t = chat?.turns.at(-1); const seen = new Set(); return !t || t.running || t.alone ? [] : (t.wants ?? []).filter((x) => x.what && !seen.has(x.what) && seen.add(x.what)); };
